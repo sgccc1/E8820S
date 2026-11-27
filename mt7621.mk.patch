@@ -1,0 +1,23 @@
+# ZTE E8820S - NAND Flash 128MB, RAM 256MB DDR3
+# Add this to target/linux/ramips/image/mt7621.mk
+# After the TARGET_DEVICES += line for other zte devices
+
+define Device/zte_e8820s
+  $(Device/dsa-migration)
+  $(Device/uimage-lzma-loader)
+  BLOCKSIZE := 128k
+  PAGESIZE := 2048
+  KERNEL_SIZE := 4096k
+  IMAGE_SIZE := 125184k
+  UBINIZE_OPTS := -E 5
+  IMAGES += factory.bin
+  IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | \
+	check-size
+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+  DEVICE_VENDOR := ZTE
+  DEVICE_MODEL := E8820S
+  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7612e kmod-usb2 kmod-usb-storage \
+	kmod-nand-mt7621 uboot-envtools
+  SUPPORTED_DEVICES += zte,e8820s
+endef
+TARGET_DEVICES += zte_e8820s

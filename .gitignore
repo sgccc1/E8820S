@@ -1,0 +1,26 @@
+# OpenWrt编译产物
+openwrt/
+bin/
+build_dir/
+dl/
+staging_dir/
+tmp/
+logs/
+*.o
+*.ko
+
+# Image Builder
+openwrt-imagebuilder-*/
+imagebuilder.tar.*
+
+# 固件输出
+firmware/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
