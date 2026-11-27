@@ -1,1 +1,134 @@
+name: Build ZTE E8820S OpenWrt Firmware
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/*.yml'
+      - 'config/*.config'
+      - 'script/*.sh'
+
+env:
+  REPO_URL: https://git.openwrt.org/openwrt/openwrt.git
+  REPO_BRANCH: v24.10.8
+  FEEDS_CONF: feeds.conf.default
+  CONFIG_FILE: e8820s.config
+  DIY_P1_SH: script/diy-part1.sh
+  DIY_P2_SH: script/diy-part2.sh
+  UPLOAD_BIN_DIR: false
+  UPLOAD_FIRMWARE: true
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [zte_e8820s]
+    
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Free Disk Space
+      uses: jlumbroso/free-disk-space@main
+      with:
+        tool-cache: false
+        android: true
+        dotnet: true
+        haskell: true
+        large-packages: true
+        docker-images: true
+        swap-storage: true
+
+    - name: Install Dependencies
+      run: |
+        sudo apt update
+        sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+          g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+          libfuse-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev \
+          libpython3-dev libssl-dev libtool libyaml-dev libz-dev lrzsz mkisofs msmtp nano ninja-build \
+          p7zip p7zip-full patch pkgconf python3 python3-pip python3-pyelftools python3-setuptools \
+          qemu-utils rsync scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
+          wget xmlto xxd zlib1g-dev zstd
+
+    - name: Clone OpenWrt Source
+      run: |
+        git clone --depth 1 --branch $REPO_BRANCH $REPO_URL openwrt
+        cd openwrt
+        echo "OpenWrt version:"
+        git describe --tags --always
+
+    - name: Add ZTE E8820S Device Support
+      run: |
+        cd openwrt
+        # Copy dts file
+        cp ../mt7621_zte_e8820s.dts target/linux/ramips/dts/
+        
+        # Add device to mt7621.mk
+        cat >> target/linux/ramips/image/mt7621.mk << 'MAKEFILE_EOF'
+        
+        define Device/zte_e8820s
+          $(Device/dsa-migration)
+          $(Device/uimage-lzma-loader)
+          BLOCKSIZE := 128k
+          PAGESIZE := 2048
+          KERNEL_SIZE := 4096k
+          IMAGE_SIZE := 125184k
+          UBINIZE_OPTS := -E 5
+          IMAGES += factory.bin
+          IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
+          IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
+          DEVICE_VENDOR := ZTE
+          DEVICE_MODEL := E8820S
+          DEVICE_PACKAGES := kmod-mt7603 kmod-mt7612e kmod-usb2 kmod-usb-storage uboot-envtools
+          SUPPORTED_DEVICES += zte,e8820s
+        endef
+        TARGET_DEVICES += zte_e8820s
+        MAKEFILE_EOF
+        
+        echo "Device support added successfully"
+
+    - name: Update Feeds
+      run: |
+        cd openwrt
+        ./scripts/feeds update -a
+        ./scripts/feeds install -a
+
+    - name: Apply Custom Configuration
+      run: |
+        cd openwrt
+        cp ../e8820s.config .config
+        make defconfig
+
+    - name: Download Packages
+      run: |
+        cd openwrt
+        make download -j$(nproc)
+
+    - name: Compile Firmware
+      run: |
+        cd openwrt
+        echo "Starting compilation with $(nproc) threads..."
+        make -j$(nproc) || make -j1 V=s
+        echo "Compilation finished"
+
+    - name: Organize Firmware Files
+      run: |
+        cd openwrt
+        mkdir -p ../firmware
+        cp -v bin/targets/ramips/mt7621/*e8820s* ../firmware/ 2>/dev/null || echo "No e8820s firmware found, listing all files:"
+        ls -lh bin/targets/ramips/mt7621/
+        # Also copy sha256sums
+        cp bin/targets/ramips/mt7621/sha256sums ../firmware/ 2>/dev/null || true
+        ls -lh ../firmware/
+
+    - name: Upload Firmware Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: openwrt-24.10-zte-e8820s-firmware
+        path: firmware/
+        retention-days: 30
